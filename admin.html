@@ -160,6 +160,10 @@ async function loadGate() {
   const { data, error } = await sb.rpc('report_gate', { p_from: $('g1').value, p_to: $('g2').value });
   if (error) return toast('حدث خطأ: ' + error.message); gRows = data || []; drawGate();
 }
+async function loadGateQuiet() {
+  const { data, error } = await sb.rpc('report_gate', { p_from: $('g1').value, p_to: $('g2').value }); if (error) return;
+  const sg = (data || []).map((r) => r.at + r.code).join('|'); if (sg === window.__gSig) return; window.__gSig = sg; gRows = data || []; drawGate();
+}
 function drawGate() {
   const q = toLatin($('gq').value).trim(); const R = gRows.filter((r) => !q || (r.name || '').includes(q) || (r.code || '').includes(q));
   const days = {}; R.forEach((r) => { const d = fmtDate(r.at); days[d] = (days[d] || 0) + 1; });
@@ -168,7 +172,7 @@ function drawGate() {
   $('gB').innerHTML = R.map((r, i) => `<tr><td>${i + 1}</td><td>${fmtDate(r.at)} ${fmtTime(r.at)}</td><td>${esc(r.name)}</td><td>${esc(r.code || '')}</td><td>${esc(grp(r.level, r.track))}</td><td><span class="tag ${r.kind === 'visitor' ? 'warn' : ''}">${KIND[r.kind] || r.kind}</span></td><td>${esc([r.visitor_nid, r.purpose].filter(Boolean).join(' · '))}</td><td>${esc(r.security || '')}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">مفيش دخول في الفترة دي</td></tr>';
   window.__gR = R;
 }
-$('gGo').onclick = loadGate; $('gq').oninput = drawGate;
+$('gGo').onclick = loadGate; setInterval(() => { if (!document.hidden && !$('t-gate').classList.contains('hidden')) loadGateQuiet(); }, 10000); $('gq').oninput = drawGate;
 $('gX').onclick = () => { const R = window.__gR || []; exportXlsx(R.map((r, i) => [i + 1, fmtDate(r.at), fmtTime(r.at), r.name, r.code || '', grp(r.level, r.track), KIND[r.kind] || r.kind, r.visitor_nid || '', r.purpose || '', r.security || '']), ['#', 'التاريخ', 'الوقت', 'الاسم', 'الكود', 'الفرقة / الشعبة', 'طريقة الدخول', 'رقم قومي الزائر', 'سبب الزيارة', 'الأمن'], 'دخول', 'تقرير-الدخول-' + $('g1').value + '.xlsx'); };
 $('gAbs').onclick = async () => {
   const { data, error } = await sb.rpc('report_gate_absent', { p_day: $('g1').value }); if (error) return toast('حدث خطأ');
@@ -210,16 +214,19 @@ async function fetchAll(table, cols, orderCols, filter) {
   }
   return out;
 }
-async function loadStu(force) {
+let STUSIG = '';
+async function loadStu(force, silent) {
   if (!STU || force) {
-    $('stN').textContent = 'جاري التحميل…';
+    if (!silent) $('stN').textContent = 'جاري التحميل…';
     const [st, dv] = await Promise.all([
       fetchAll('students', 'id,code,name,level,track,status,active,card_received_at,printed_at,fees_status,susp_from,susp_to', ['name', 'id']),
       fetchAll('devices', 'student_id,bound_at', ['student_id'], (q) => q.not('key_hash', 'is', null))
     ]);
     const bound = new Map(dv.map((x) => [x.student_id, x.bound_at]));
     st.forEach((s) => { s.dev = bound.get(s.id) || null; s.rec = !!(s.dev || s.card_received_at); s.nn = nrm(s.name); });
-    STU = st; loadSum();
+    const sig = st.map((x) => [x.id, x.printed_at, x.card_received_at, x.fees_status, x.dev, x.active, x.susp_from, x.susp_to].join(',')).join('|');
+    if (silent && STU && sig === STUSIG) return;
+    STUSIG = sig; STU = st; loadSum();
     const tr = [...new Set(st.map((s) => s.track).filter(Boolean))].sort(); const cur = $('stT').value;
     $('stT').innerHTML = '<option value="">الكل</option>' + tr.map((t) => `<option>${esc(t)}</option>`).join(''); $('stT').value = cur;
   }
@@ -291,8 +298,11 @@ $('fUp').onchange = async (e) => {
   toast('تم تحديث ' + upd + ' — تم تخطي ' + skp); loadStu(true); loadSum();
 };
 $('stGo').onclick = () => loadStu(true);
+setInterval(() => { if (document.hidden || !STU || $('t-stu').classList.contains('hidden')) return; loadStu(true, true); }, 10000);
 async function loadStaff() { const { data } = await sb.rpc('list_staff'); $('stfB').innerHTML = (data || []).map((p) => `<tr><td>${esc(p.full_name)}</td><td dir="ltr" style="text-align:right">${esc(p.email)}</td><td><span class="tag ${p.role === 'none' ? 'bad' : ''}">${ROLE[p.role]}</span></td></tr>`).join(''); }
 $('sGo2').onclick = async () => { const e = $('se').value.trim(); if (!e) return; await sb.rpc('set_staff_role', { p_email: e, p_role: $('sr').value }); toast('تم'); loadStaff(); };
+
+
 Auth.init({ roles: ['admin'], title: 'لوحة الإدارة', onReady: () => { const t = todayCairo(); ['g1', 'g2', 's1', 's2'].forEach((i) => $(i).value = t); loadGate(); loadSes(); sb.rpc('pending_devices').then(({ data }) => { if (data && data.length) $('devn').textContent = '(' + data.length + ')'; }); } });
 </script>
 </body></html>

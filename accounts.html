@@ -146,10 +146,13 @@ async function loadLevels() {
   const used = new Set(ALL.map((s) => s.level));
   $('fl').innerHTML = '<option value="">الكل</option>' + data.filter((l) => used.has(l.level)).map((l) => `<option value="${l.level}">${esc(l.name)}</option>`).join('');
 }
-async function load() {
+let SIG = '';
+async function load(silent) {
   let out = [], off = 0;
   for (;;) { const { data, error } = await sb.rpc('fees_list', { p_offset: off, p_limit: 200 }); if (error) { toast('حدث خطأ: ' + error.message); break; } if (!data || !data.length) break; out = out.concat(data); off += data.length; }
-  ALL = out; draw(); if (!$('lvRow').innerHTML) loadLevels();
+  const sig = out.map((x) => [x.id, x.fees_status, x.paid, x.extra, x.printed_at, x.card_received_at, x.device_bound_at].join(',')).join('|');
+  if (silent === true && ALL && sig === SIG) return;
+  SIG = sig; ALL = out; draw(); if (!$('lvRow').innerHTML) loadLevels();
 }
 function draw() {
   const c = { paid: 0, partial: 0, unpaid: 0 }; let got = 0, left = 0;
@@ -189,6 +192,7 @@ function edit(s) {
     if (await save(s, p, x, $('eN').value)) m.classList.add('hidden');
   };
 }
+setInterval(() => { if (document.hidden || !ALL.length || !$('modal').classList.contains('hidden')) return; load(true); }, 10000);
 $('fp').onchange = draw; $('fc').onchange = draw; $('q').oninput = draw; $('flt').onchange = draw; $('fl').onchange = draw;
 const PAID = /^(مدفوع|تم|سدد|سداد|دفع|paid|yes|نعم|1|✔|✓)/i;
 function parseFile(wb) {
@@ -243,6 +247,7 @@ const ex = (pred, label, file) => exportXlsx(ALL.filter(pred).map((s, i) => [i +
 $('xUn').onclick = () => ex((s) => s.fees_status !== 'paid', 'عليهم رسوم', 'عليهم-رسوم.xlsx');
 $('xNp').onclick = () => ex((s) => !s.printed_at, 'لم تتم الطباعة', 'لم-تتم-الطباعة.xlsx');
 $('xPd').onclick = () => ex((s) => s.fees_status === 'paid', 'دفعوا', 'دفعوا-الرسوم.xlsx');
+
 Auth.init({ roles: ['accounts', 'admin'], title: 'الحسابات — الرسوم', onReady: load });
 </script>
 </body></html>
