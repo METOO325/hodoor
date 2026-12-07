@@ -206,24 +206,24 @@ function feeText(r) {
   if (r.fees === 'suspended') return ['susp', 'مفصول'];
   return null;
 }
-function showFlash(kind, big, sub, tick, fee) {
+function showFlash(kind, big, sub, tick, fee, photo) {
   const f = $('flash'); f.className = 'flash ' + kind;
-  f.innerHTML = `<div class="tick">${tick}</div><div class="big">${esc(big)}</div><div class="sub">${esc(sub || '')}</div>` + (fee ? `<div class="fee ${fee[0]}">${esc(fee[1])}</div>` : '');
-  clearTimeout(flashT); flashT = setTimeout(() => { f.classList.add('hidden'); busy = false; }, fee && fee[0] !== 'paid' ? 3500 : (kind === 'ok' ? 1500 : 2200));
+  f.innerHTML = (photo ? `<img src="data:image/jpeg;base64,${photo}" style="width:200px;height:188px;object-fit:cover;border-radius:10px;border:3px solid #fff;margin-bottom:6px">` : '') + `<div class="tick">${tick}</div><div class="big">${esc(big)}</div><div class="sub">${esc(sub || '')}</div>` + (fee ? `<div class="fee ${fee[0]}">${esc(fee[1])}</div>` : '');
+  clearTimeout(flashT); flashT = setTimeout(() => { f.classList.add('hidden'); busy = false; }, fee && fee[0] !== 'paid' ? 3500 : (kind === 'ok' ? (photo ? 2500 : 1500) : 2200));
   f.onclick = () => { clearTimeout(flashT); f.classList.add('hidden'); busy = false; };
 }
-function handleResult(r) {
+function handleResult(r, photo) {
   if (!r) { beep(false); return showFlash('bad', 'حصل خطأ', 'جرّب تاني', '✕'); }
   if (!r.ok) { beep(false); return showFlash('bad', r.msg || 'غير مسموح', r.name || '', '✕'); }
   if (r.suspended) { beep(false); const fd = (d) => String(d || '').split('-').reverse().join('/'); return showFlash('susp', r.name, 'مفصول من ' + fd(r.susp_from) + ' إلى ' + fd(r.susp_to) + ' — ممنوع الدخول', '⛔'); }
   const grp = r.visitor ? 'زائر' : [r.level ? (LEVEL_NAME[r.level] || '') : '', r.track || ''].filter(Boolean).join(' — ');
-  if (r.dup) { beep(true); return showFlash('dup', r.name, 'دخل بالفعل الساعة ' + fmtTime(r.at), '✓', feeText(r)); }
-  beep(true); showFlash('ok', r.name, 'دخل ✓  ' + grp + '  ' + fmtTime(r.at), '✓', feeText(r)); loadRecent();
+  if (r.dup) { beep(true); return showFlash('dup', r.name, 'دخل بالفعل الساعة ' + fmtTime(r.at), '✓', feeText(r), photo); }
+  beep(true); showFlash('ok', r.name, 'دخل ✓  ' + grp + '  ' + fmtTime(r.at), '✓', feeText(r), photo); loadRecent();
 }
 async function onCode(code) {
   if (busy) return; busy = true;
-  const { data, error } = await sb.rpc('gate_scan', { p_token: code });
-  handleResult(error ? null : data);
+  const [{ data, error }, ph] = await Promise.all([sb.rpc('gate_scan', { p_token: code }), sb.rpc('gate_photo', { p_token: code }).then((x) => x, () => ({}))]);
+  handleResult(error ? null : data, ph && ph.data ? ph.data : null);
 }
 async function loadRecent() {
   const { data } = await sb.rpc('gate_recent', { p_limit: 25 });

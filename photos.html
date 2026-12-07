@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>رفع صور الطلبة</title>
+<style>
+body{margin:0;background:#EEF2F1;color:#1C2B33;font-family:"Segoe UI",Tahoma,sans-serif;line-height:1.6;padding:16px}
+.box{max-width:480px;margin:24px auto;background:#fff;border:1px solid #D3DCDA;border-radius:10px;padding:18px}
+input,button{font:inherit;width:100%;padding:10px;margin:6px 0;border:1px solid #D3DCDA;border-radius:6px;box-sizing:border-box}
+button{background:#155E57;color:#fff;border:0;cursor:pointer}
+.bar{height:14px;background:#DCEBE8;border-radius:7px;overflow:hidden;margin:10px 0}.bar i{display:block;height:100%;width:0;background:#1E8E4E}
+.err{color:#B03A2E}.hidden{display:none}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+</head>
+<body>
+<div class="box" id="login">
+  <h2>رفع صور الطلبة (الأدمن فقط)</h2>
+  <input id="em" type="email" placeholder="البريد الإلكتروني" autocomplete="username">
+  <input id="pw" type="password" placeholder="كلمة المرور" autocomplete="current-password">
+  <div class="err" id="le"></div>
+  <button id="go">دخول</button>
+</div>
+<div class="box hidden" id="app">
+  <h2>رفع صور الطلبة</h2>
+  <div id="cnt">...</div>
+  <p>اختر ملف الصور (student-photos.zip):</p>
+  <input type="file" id="f" accept=".zip,application/zip">
+  <button id="up">ابدأ الرفع</button>
+  <div class="bar"><i id="b"></i></div>
+  <div id="st"></div>
+</div>
+<script>
+const $ = (i) => document.getElementById(i);
+const sb = window.supabase.createClient('https://rvuhunrnnsaswjpgfxdi.supabase.co', 'sb_publishable_mn0bgauaXwKS8Am00Yu9Ww_ugzf6_ge', { auth: { persistSession: true, autoRefreshToken: true } });
+async function count() { const { data, error } = await sb.rpc('admin_photo_count'); $('cnt').textContent = error ? 'غير مسموح' : 'عدد الصور المرفوعة حاليًا: ' + data; return !error; }
+async function enter() {
+  const { data: { session } } = await sb.auth.getSession(); if (!session) return;
+  const { data: role } = await sb.rpc('my_role');
+  if (role !== 'admin') { $('le').textContent = 'هذه الصفحة للأدمن فقط'; return; }
+  $('login').classList.add('hidden'); $('app').classList.remove('hidden'); count();
+}
+$('go').onclick = async () => {
+  $('le').textContent = '';
+  const { error } = await sb.auth.signInWithPassword({ email: $('em').value.trim(), password: $('pw').value });
+  if (error) { $('le').textContent = 'البريد أو كلمة المرور غير صحيحة'; return; }
+  enter();
+};
+enter();
+$('up').onclick = async () => {
+  const file = $('f').files[0]; if (!file) { $('st').textContent = 'اختر الملف أولًا'; return; }
+  $('up').disabled = true; $('st').textContent = 'جاري فتح الملف...';
+  try {
+    const zip = await JSZip.loadAsync(file);
+    const names = Object.keys(zip.files).filter((n) => /\.jpe?g$/i.test(n));
+    let done = 0, saved = 0, batch = [];
+    const flush = async () => {
+      if (!batch.length) return;
+      const { data, error } = await sb.rpc('admin_put_photos', { p_items: batch });
+      if (error) throw new Error(error.message);
+      saved += data || 0; batch = [];
+    };
+    for (const n of names) {
+      const img = await zip.files[n].async('base64');
+      batch.push({ code: n.split('/').pop().replace(/\.jpe?g$/i, ''), img });
+      done++;
+      if (batch.length >= 40) { await flush(); $('b').style.width = (100 * done / names.length) + '%'; $('st').textContent = `تم ${done} من ${names.length}`; }
+    }
+    await flush(); $('b').style.width = '100%';
+    $('st').textContent = `انتهى الرفع: ${saved} صورة اتسجلت من ${names.length}`; count();
+  } catch (e) { $('st').innerHTML = '<span class="err">حدث خطأ: ' + String(e.message || e) + ' — أعد المحاولة (الصور المرفوعة محفوظة)</span>'; }
+  $('up').disabled = false;
+};
+</script>
+</body>
+</html>
