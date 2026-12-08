@@ -220,10 +220,15 @@ function handleResult(r, photo) {
   if (r.dup) { beep(true); return showFlash('dup', r.name, 'دخل بالفعل الساعة ' + fmtTime(r.at), '✓', feeText(r), photo); }
   beep(true); showFlash('ok', r.name, 'دخل ✓  ' + grp + '  ' + fmtTime(r.at), '✓', feeText(r), photo); loadRecent();
 }
+let lastCode = '', lastAt = 0;
 async function onCode(code) {
-  if (busy) return; busy = true;
-  const [{ data, error }, ph] = await Promise.all([sb.rpc('gate_scan', { p_token: code }), sb.rpc('gate_photo', { p_token: code }).then((x) => x, () => ({}))]);
-  handleResult(error ? null : data, ph && ph.data ? ph.data : null);
+  if (busy) return;
+  const now = Date.now(); if (code === lastCode && now - lastAt < 3000) return; lastCode = code; lastAt = now;
+  busy = true;
+  try {
+    const [{ data, error }, ph] = await Promise.all([sb.rpc('gate_scan', { p_token: code }), sb.rpc('gate_photo', { p_token: code }).then((x) => x, () => ({}))]);
+    handleResult(error ? null : data, ph && ph.data ? ph.data : null);
+  } finally { busy = false; }   // الشاشة تفضل ظاهرة، لكن المسح اللي بعده مايستناش
 }
 async function loadRecent() {
   const { data } = await sb.rpc('gate_recent', { p_limit: 25 });
